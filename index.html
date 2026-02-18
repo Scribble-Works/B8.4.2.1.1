@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Boundary Breaker: Sample Space Sniper</title>
+    <link href="https://fonts.googleapis.com/css2?family=Short+Stack&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --paper: #fffef0;
+            --ink: #2d3436;
+            --pencil: #636e72;
+            --highlighter: #55efc4;
+            --error: #fab1a0;
+        }
+
+        body {
+            font-family: 'Short Stack', cursive;
+            background-color: #f0f2f5;
+            background-image: linear-gradient(0deg, #ccc 1px, transparent 1px), linear-gradient(90deg, #ccc 1px, transparent 1px);
+            background-size: 30px 30px;
+            display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0;
+        }
+
+        img{ float: left; top: 20px; left: 20px; }
+
+        #game-card {
+            background: var(--paper); padding: 30px; width: 95%; max-width: 500px;
+            border: 4px solid var(--ink); border-radius: 10px 100px 10px 100px / 100px 10px 100px 10px;
+            box-shadow: 12px 12px 0px var(--pencil); text-align: center; position: relative;
+        }
+
+        #indicator { width: 25px; height: 25px; border: 2px solid var(--ink); border-radius: 50%; margin: 0 auto 10px; background: white; transition: 0.3s; }
+        .correct { background: var(--highlighter) !important; box-shadow: 0 0 15px var(--highlighter); }
+        .wrong { background: var(--error) !important; box-shadow: 0 0 15px var(--error); }
+
+        .bag-display { font-size: 2.5rem; margin: 15px 0; padding: 15px; border: 2px solid var(--ink); border-radius: 15px; background: #fff; }
+
+        .input-group { margin: 20px 0; }
+        input { font-family: 'Short Stack'; font-size: 1.2rem; padding: 10px; width: 80px; text-align: center; border: 2px solid var(--pencil); border-radius: 5px; }
+
+        .choice-btn { 
+            display: block; width: 100%; margin: 8px 0; padding: 12px; 
+            background: #fff; border: 2px solid var(--ink); border-radius: 8px; 
+            font-family: 'Short Stack'; cursor: pointer; transition: 0.2s; font-size: 0.9rem;
+        }
+        .choice-btn:hover { background: #f0f2f5; transform: scale(1.02); }
+
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+
+
+<div id="game-card">
+    <div id="game-ui">
+        <img src="asset/photo_2026-02-10_07-43-14-removebg-preview.png" alt="Logo" height="50">
+        <h1>Sample Space Sniper</h1>
+        <p style="margin:0; font-size: 0.8rem; color: var(--pencil);">
+           B8.4.2.1.1.Perform a probability experiment involving two independent events such as drawing coloured bottle tops from a bag with replacement and list the elements of the sample space
+        </p>
+        
+        <div id="indicator"></div>
+        <p>A bag contains these tops. You draw <b>twice</b> with <b>replacement</b>.</p>
+        
+        <div class="bag-display" id="bag">🔴 🔵</div>
+
+        <div class="input-group">
+            <label>How many total outcomes?</label><br>
+            <input type="number" id="count-input" placeholder="?">
+        </div>
+
+        <p>Which list shows the Sample Space?</p>
+        <div id="choices">
+            </div>
+
+        <button onclick="check()" style="margin-top:15px; background: var(--ink); color:white; border:none; padding:10px 30px; border-radius:5px; cursor:pointer;">Submit Mission</button>
+        <div id="feedback" style="margin-top: 15px; height: 30px; font-weight: bold;"></div>
+    </div>
+
+    <div id="result-screen" class="hidden">
+        <div style="font-size: 4rem;">🎯</div>
+        <h1>Probability Pro</h1>
+        <p id="final-msg"></p>
+        <p style="font-size: 2.5rem; margin: 10px 0;">Score: <span id="final-score"></span>/5</p>
+        <button onclick="location.reload()" style="background: var(--ink); color:white; border:none; padding:10px 30px; border-radius:5px; cursor:pointer;">New Trials</button>
+    </div>
+</div>
+
+<script>
+    let current = 1;
+    let score = 0;
+    let correctCount = 0;
+    let correctListIdx = 0;
+    let audioCtx;
+
+    const trials = [
+        { bag: "🔴 🔵", count: 4, options: ["(R,R), (B,B)", "(R,B), (B,R)", "(R,R), (R,B), (B,R), (B,B)"], ans: 2 },
+        { bag: "🔴 🔵 🟡", count: 9, options: ["(R,B,Y), (R,B,Y)", "9 pairs starting with (R,R) to (Y,Y)", "6 pairs: (R,B), (R,Y)..."], ans: 1 },
+        { bag: "🟢 🟢 ⚪", count: 4, options: ["(G,G), (G,W), (W,G), (W,W)", "(G,W), (W,G)", "(G,G,W), (G,G,W)"], ans: 0 },
+        { bag: "⬛", count: 1, options: ["(B,B)", "(B)", "Infinity"], ans: 0 },
+        { bag: "🔴 🟢", count: 4, options: ["(R,R), (G,G)", "(R,G), (G,R)", "(R,R), (R,G), (G,R), (G,G)"], ans: 2 }
+    ];
+
+    function initAudio() { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+    function playTone(freq, type = 'sine') {
+        initAudio();
+        const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+        osc.type = type; osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.4);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.4);
+    }
+
+    function generate() {
+        if (current > trials.length) { showResults(); return; }
+        const t = trials[current - 1];
+        document.getElementById('bag').innerText = t.bag;
+        correctCount = t.count;
+        correctListIdx = t.ans;
+        
+        const choices = document.getElementById('choices');
+        choices.innerHTML = "";
+        t.options.forEach((opt, idx) => {
+            const btn = document.createElement('button');
+            btn.className = "choice-btn";
+            btn.innerText = opt;
+            btn.onclick = () => {
+                document.querySelectorAll('.choice-btn').forEach(b => b.style.background = "#fff");
+                btn.style.background = "#dfe6e9";
+                btn.dataset.selected = idx;
+            };
+            choices.appendChild(btn);
+        });
+        document.getElementById('count-input').value = "";
+        document.getElementById('indicator').className = "";
+    }
+
+    function check() {
+        initAudio();
+        const uCount = parseInt(document.getElementById('count-input').value);
+        const selectedBtn = document.querySelector('.choice-btn[data-selected]');
+        const uListIdx = selectedBtn ? parseInt(selectedBtn.dataset.selected) : -1;
+        const fb = document.getElementById('feedback');
+        const ind = document.getElementById('indicator');
+
+        if (uCount === correctCount && uListIdx === correctListIdx) {
+            score++; ind.className = "correct";
+            fb.innerText = "Target Eliminated!"; fb.style.color = "var(--highlighter)";
+            playTone(523.25);
+        } else {
+            ind.className = "wrong";
+            fb.innerText = "Mission Failed! Recalibrate."; fb.style.color = "var(--error)";
+            playTone(200, 'sawtooth');
+        }
+
+        current++;
+        setTimeout(() => { fb.innerText = ""; generate(); }, 1800);
+    }
+
+    function showResults() {
+        document.getElementById('game-ui').classList.add('hidden');
+        document.getElementById('result-screen').classList.remove('hidden');
+        document.getElementById('final-score').innerText = score;
+        document.getElementById('final-msg').innerText = score === 5 ? "Perfect accuracy! You are a master of events." : "Keep practicing your grids!";
+    }
+
+    generate();
+</script>
+</body>
+</html>
